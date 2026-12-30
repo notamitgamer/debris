@@ -79,8 +79,16 @@ public class DebrisFinder implements ClientModInitializer {
 
 		// Large text near the top of the screen, so warnings aren't missed in chat.
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("debrisfinder", "banner"), (graphics, delta) -> {
-			if (System.currentTimeMillis() > bannerUntil) return;
 			var font = Minecraft.getInstance().font;
+			var player = Minecraft.getInstance().player;
+			if (enabled && player != null && player.level().dimension() == Level.NETHER && !player.isShiftKeyDown()) {
+				BlockPos aim = goal != null ? goal : found.isEmpty() ? null : found.get(0);
+				String status = aim == null ? "Debris: none in loaded chunks"
+						: (goal != null ? "Target: " : "Debris: ") + describe(player.blockPosition(), aim)
+						+ (route.isEmpty() ? " | no safe route" : " | break the striped blocks");
+				graphics.centeredText(font, status, graphics.guiWidth() / 2, 30, 0xFF55FFFF);
+			}
+			if (System.currentTimeMillis() > bannerUntil) return;
 			int x = graphics.guiWidth() / 2;
 			int y = graphics.guiHeight() / 5;
 			int half = font.width(banner) / 2 + 6;
@@ -120,15 +128,22 @@ public class DebrisFinder implements ClientModInitializer {
 				announce("You have arrived", 0xFF55FF55);
 			}
 			if (ticks % 10 == 0) {
+<<<<<<< HEAD
 				route = stillSafe(client.level, client.player.blockPosition(), route);
 				if (route.isEmpty() || ticks % 40 == 0) {
+=======
+				route = stillSafe(client.level, client.player.blockPosition(), route, goal != null);
+				if (ticks % 40 == 0) {
+>>>>>>> 8bf6ff9 (Fix route not appearing for far debris; add status line)
 					route = List.of();
 					if (goal != null) {
 						route = findRoute(client.level, client.player.blockPosition(), goal, true);
 					} else {
 						for (BlockPos target : found) {
-							route = findRoute(client.level, client.player.blockPosition(), target, false);
-							if (!route.isEmpty()) break;
+							List<BlockPos> path = findRoute(client.level, client.player.blockPosition(), target, false);
+							if (path.isEmpty()) continue;
+							route = path;
+							break;
 						}
 					}
 				}
@@ -157,10 +172,6 @@ public class DebrisFinder implements ClientModInitializer {
 				draw(pos, ARGB.color(255, 255, 60, 220));
 				Gizmos.billboardText((i + 1) + ": " + describe(client.player.blockPosition(), pos),
 						Vec3.atCenterOf(pos).add(0, 0.9, 0), TextGizmo.Style.whiteAndCentered()).setAlwaysOnTop();
-			}
-			for (int i = 1; i < route.size(); i++) {
-				Gizmos.line(Vec3.atCenterOf(route.get(i - 1)), Vec3.atCenterOf(route.get(i)),
-						ARGB.color(255, 40, 255, 90), 4.0f).setAlwaysOnTop();
 			}
 			if (client.level != null) drawMiningGuide(client.level);
 			if (danger != null) {
@@ -330,9 +341,14 @@ public class DebrisFinder implements ClientModInitializer {
 	}
 
 	// Drops the steps already walked. Empty if the player left the route or it became unsafe.
+<<<<<<< HEAD
 	private static List<BlockPos> stillSafe(ClientLevel level, BlockPos feet, List<BlockPos> path) {
 		if (path.size() < 2) return List.of();
 		// A full debris route ends inside the debris; a partial one ends in an ordinary step.
+=======
+	private static List<BlockPos> stillSafe(ClientLevel level, BlockPos feet, List<BlockPos> path, boolean travelling) {
+		if (path.size() < 2 || (!travelling && !isTarget(level.getBlockState(path.get(path.size() - 1))))) return List.of();
+>>>>>>> 8bf6ff9 (Fix route not appearing for far debris; add status line)
 		int end = isTarget(level.getBlockState(path.get(path.size() - 1))) ? path.size() - 1 : path.size();
 		int nearest = 0;
 		for (int i = 1; i < end; i++) {
@@ -365,8 +381,12 @@ public class DebrisFinder implements ClientModInitializer {
 	// Border plus top-left to bottom-right stripes on the next blocks to mine.
 	private void drawMiningGuide(ClientLevel level) {
 		int color = ARGB.color(255, 80, 220, 255);
+<<<<<<< HEAD
 		for (int i = 1; i < Math.min(11, route.size()); i++) {
 			if (isTarget(level.getBlockState(route.get(i)))) break;
+=======
+		for (int i = 1; i < Math.min(5, !route.isEmpty() && isTarget(level.getBlockState(route.get(route.size() - 1))) ? route.size() - 1 : route.size()); i++) {
+>>>>>>> 8bf6ff9 (Fix route not appearing for far debris; add status line)
 			BlockPos from = route.get(i - 1);
 			BlockPos to = route.get(i);
 			Direction forward = to.getX() > from.getX() ? Direction.EAST : to.getX() < from.getX() ? Direction.WEST
@@ -403,7 +423,7 @@ public class DebrisFinder implements ClientModInitializer {
 		open.add(new Node(start, 0, start.distManhattan(target)));
 		best.put(start, 0);
 
-		for (int visited = 0; !open.isEmpty() && visited < 6000; visited++) {
+		for (int visited = 0; !open.isEmpty() && visited < 8000; visited++) {
 			Node node = open.poll();
 			BlockPos pos = node.pos();
 
@@ -417,14 +437,14 @@ public class DebrisFinder implements ClientModInitializer {
 			for (Direction dir : Direction.Plane.HORIZONTAL) {
 				for (int dy = -1; dy <= 1; dy++) {
 					BlockPos next = pos.relative(dir).above(dy);
-					int cost = node.cost() + 1 + Math.abs(dy) + blocksToMine(level, pos, next).size();
+					int cost = node.cost() + 1 + Math.abs(dy);
 					if (cost >= best.getOrDefault(next, Integer.MAX_VALUE)) continue;
 					if (!safeStep(level, next, cache)) continue;
 					if (blocksToMine(level, pos, next).stream()
 							.anyMatch(b -> flow.computeIfAbsent(b, k -> lavaCanFlowTo(level, k)))) continue;
 					best.put(next, cost);
 					parent.put(next, pos);
-					open.add(new Node(next, cost, cost + next.distManhattan(target) * 4));
+					open.add(new Node(next, cost, cost + next.distManhattan(target) * 2));
 				}
 			}
 		}

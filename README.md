@@ -3,7 +3,7 @@
 Client-side Fabric mod for Minecraft 26.3. Nether only.
 
 - Shows the 3 nearest ancient debris with distance and direction
-- Draws a route that tries to avoid lava
+- Marks the blocks to break on a route that tries to avoid lava
 - Marks nearby lava and warns when the block you look at has lava near it
 - **N** toggles it; sneaking hides it
 - Striped outlines show which blocks to break

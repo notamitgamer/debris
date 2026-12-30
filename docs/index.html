@@ -14,7 +14,7 @@ h1{font-size:clamp(2.6rem,11vw,4.6rem);line-height:1;text-align:center;margin:24
 #wall i{aspect-ratio:1;background:#6e2f2f;box-shadow:inset 6px 6px #7d3838,inset -6px -6px #5a2424;position:relative}
 #wall.on .d::after{content:"";position:absolute;inset:0;border:4px solid #ff4fd8;background:#5b4038cc}
 #wall.on .l::after{content:"";position:absolute;inset:0;border:4px solid #ff2800;background:#e8741c}
-#wall.on .r::before{content:"";position:absolute;inset:38%;background:#38f07a}
+#wall.on .r::before{content:"";position:absolute;inset:0;border:4px solid #50dcff}
 .slot{display:flex;gap:14px;align-items:center;margin-bottom:10px}
 .slot b{flex:none;width:52px;height:52px;background:#8b8b8b;border:4px solid;border-color:#373737 #fff #fff #373737;display:grid;place-items:center}
 .slot b::after{content:"";width:28px;height:28px;background:var(--c);box-shadow:inset -6px -6px #0005}
@@ -28,7 +28,7 @@ ol{padding-left:28px}footer{margin:36px 0;text-align:center;color:#d9b8b8}
 <p class="sub" id="ver">Latest version: see the releases page</p>
 <h2>What you see</h2><div class="panel">
 <div class="slot"><b style="--c:#ff4fd8"></b><span>The 3 nearest debris, with distance and direction</span></div>
-<div class="slot"><b style="--c:#38f07a"></b><span>A route to them that tries to avoid lava and drops</span></div>
+<div class="slot"><b style="--c:#50dcff"></b><span>A route to the nearest one that tries to avoid lava and drops</span></div>
 <div class="slot"><b style="--c:#e8741c"></b><span>Lava close to you, plus a warning before you mine near it</span></div></div>
 <h2>Which block to break</h2><svg viewBox="0 0 360 230" role="img" aria-label="Netherrack block with a blue border and diagonal stripes, meaning break this block" style="display:block;width:100%;background:#1c0c0c;border:4px solid #000" font-family="monospace" font-size="15">
 <image href="netherrack.png" x="30" y="35" width="160" height="160" style="image-rendering:pixelated"/>
@@ -39,7 +39,7 @@ ol{padding-left:28px}footer{margin:36px 0;text-align:center;color:#d9b8b8}
 <h2>All features</h2><div class="panel"><ol>
 <li>Nether only. Off in the Overworld and the End.</li><li>Press N to toggle. Hidden while you sneak.</li>
 <li>Labels the 3 nearest ancient debris or netherite blocks, searching up to 6 chunks.</li>
-<li>Green route, checked every half second.</li><li>Blue border and stripes on the next blocks to break, including stair headroom.</li>
+<li>Route to the nearest debris, checked every half second.</li><li>Blue border and stripes on the next blocks to break, including stair headroom.</li>
 <li>Route keeps 2 blocks from lava and skips blocks that lava could flow through.</li><li>Route avoids big drops, magma, fire and falling blocks where it can.</li>
 <li>Prefers open tunnels over mining.</li><li>Red outlines on the closest lava.</li><li>Warning and sound when you look at a risky block.</li>
 <li>Guides you home or to any coordinates.</li></ol></div>
