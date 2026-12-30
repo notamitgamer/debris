@@ -128,22 +128,15 @@ public class DebrisFinder implements ClientModInitializer {
 				announce("You have arrived", 0xFF55FF55);
 			}
 			if (ticks % 10 == 0) {
-<<<<<<< HEAD
 				route = stillSafe(client.level, client.player.blockPosition(), route);
 				if (route.isEmpty() || ticks % 40 == 0) {
-=======
-				route = stillSafe(client.level, client.player.blockPosition(), route, goal != null);
-				if (ticks % 40 == 0) {
->>>>>>> 8bf6ff9 (Fix route not appearing for far debris; add status line)
 					route = List.of();
 					if (goal != null) {
 						route = findRoute(client.level, client.player.blockPosition(), goal, true);
 					} else {
-						for (BlockPos target : found) {
-							List<BlockPos> path = findRoute(client.level, client.player.blockPosition(), target, false);
-							if (path.isEmpty()) continue;
-							route = path;
-							break;
+						// Only the nearest debris, so the guide never points at a different one.
+						if (!found.isEmpty()) {
+							route = findRoute(client.level, client.player.blockPosition(), found.get(0), false);
 						}
 					}
 				}
@@ -341,14 +334,9 @@ public class DebrisFinder implements ClientModInitializer {
 	}
 
 	// Drops the steps already walked. Empty if the player left the route or it became unsafe.
-<<<<<<< HEAD
 	private static List<BlockPos> stillSafe(ClientLevel level, BlockPos feet, List<BlockPos> path) {
 		if (path.size() < 2) return List.of();
 		// A full debris route ends inside the debris; a partial one ends in an ordinary step.
-=======
-	private static List<BlockPos> stillSafe(ClientLevel level, BlockPos feet, List<BlockPos> path, boolean travelling) {
-		if (path.size() < 2 || (!travelling && !isTarget(level.getBlockState(path.get(path.size() - 1))))) return List.of();
->>>>>>> 8bf6ff9 (Fix route not appearing for far debris; add status line)
 		int end = isTarget(level.getBlockState(path.get(path.size() - 1))) ? path.size() - 1 : path.size();
 		int nearest = 0;
 		for (int i = 1; i < end; i++) {
@@ -381,12 +369,8 @@ public class DebrisFinder implements ClientModInitializer {
 	// Border plus top-left to bottom-right stripes on the next blocks to mine.
 	private void drawMiningGuide(ClientLevel level) {
 		int color = ARGB.color(255, 80, 220, 255);
-<<<<<<< HEAD
 		for (int i = 1; i < Math.min(11, route.size()); i++) {
 			if (isTarget(level.getBlockState(route.get(i)))) break;
-=======
-		for (int i = 1; i < Math.min(5, !route.isEmpty() && isTarget(level.getBlockState(route.get(route.size() - 1))) ? route.size() - 1 : route.size()); i++) {
->>>>>>> 8bf6ff9 (Fix route not appearing for far debris; add status line)
 			BlockPos from = route.get(i - 1);
 			BlockPos to = route.get(i);
 			Direction forward = to.getX() > from.getX() ? Direction.EAST : to.getX() < from.getX() ? Direction.WEST
