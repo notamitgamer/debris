@@ -120,7 +120,7 @@ public class DebrisFinder implements ClientModInitializer {
 				announce("You have arrived", 0xFF55FF55);
 			}
 			if (ticks % 10 == 0) {
-				route = stillSafe(client.level, client.player.blockPosition(), route, goal != null);
+				route = stillSafe(client.level, client.player.blockPosition(), route);
 				if (route.isEmpty() || ticks % 40 == 0) {
 					route = List.of();
 					if (goal != null) {
@@ -330,9 +330,10 @@ public class DebrisFinder implements ClientModInitializer {
 	}
 
 	// Drops the steps already walked. Empty if the player left the route or it became unsafe.
-	private static List<BlockPos> stillSafe(ClientLevel level, BlockPos feet, List<BlockPos> path, boolean travelling) {
-		if (path.size() < 2 || (!travelling && !isTarget(level.getBlockState(path.get(path.size() - 1))))) return List.of();
-		int end = travelling ? path.size() : path.size() - 1; // a debris route ends inside the debris
+	private static List<BlockPos> stillSafe(ClientLevel level, BlockPos feet, List<BlockPos> path) {
+		if (path.size() < 2) return List.of();
+		// A full debris route ends inside the debris; a partial one ends in an ordinary step.
+		int end = isTarget(level.getBlockState(path.get(path.size() - 1))) ? path.size() - 1 : path.size();
 		int nearest = 0;
 		for (int i = 1; i < end; i++) {
 			if (path.get(i).distSqr(feet) < path.get(nearest).distSqr(feet)) nearest = i;
@@ -364,7 +365,8 @@ public class DebrisFinder implements ClientModInitializer {
 	// Border plus top-left to bottom-right stripes on the next blocks to mine.
 	private void drawMiningGuide(ClientLevel level) {
 		int color = ARGB.color(255, 80, 220, 255);
-		for (int i = 1; i < Math.min(11, goal != null ? route.size() : route.size() - 1); i++) {
+		for (int i = 1; i < Math.min(11, route.size()); i++) {
+			if (isTarget(level.getBlockState(route.get(i)))) break;
 			BlockPos from = route.get(i - 1);
 			BlockPos to = route.get(i);
 			Direction forward = to.getX() > from.getX() ? Direction.EAST : to.getX() < from.getX() ? Direction.WEST
@@ -422,12 +424,12 @@ public class DebrisFinder implements ClientModInitializer {
 							.anyMatch(b -> flow.computeIfAbsent(b, k -> lavaCanFlowTo(level, k)))) continue;
 					best.put(next, cost);
 					parent.put(next, pos);
-					open.add(new Node(next, cost, cost + next.distManhattan(target) * 2));
+					open.add(new Node(next, cost, cost + next.distManhattan(target) * 4));
 				}
 			}
 		}
 		// Far destination: go as close as possible, then plan the next section.
-		if (travelling && start.distManhattan(target) - closest.distManhattan(target) >= 3) {
+		if (start.distManhattan(target) - closest.distManhattan(target) >= 3) {
 			return pathTo(closest, parent);
 		}
 		return List.of();
