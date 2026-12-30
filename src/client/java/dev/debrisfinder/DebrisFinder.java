@@ -64,6 +64,9 @@ public class DebrisFinder implements ClientModInitializer {
 	private long bannerUntil;
 	private boolean noRoute;
 	private boolean lowHealth;
+	private List<BlockPos> candidates = List.of(); // nearest 8, for routing
+	private BlockPos routeTarget;
+	private String blocked = "";
 	private BlockPos goal; // set by /debris goto or home
 	private static final Path HOME = FabricLoader.getInstance().getConfigDir().resolve("debrisfinder-home.txt");
 	private boolean enabled = true;
@@ -86,6 +89,11 @@ public class DebrisFinder implements ClientModInitializer {
 				String status = aim == null ? "Debris: none in loaded chunks"
 						: (goal != null ? "Target: " : "Debris: ") + describe(player.blockPosition(), aim)
 						+ (route.isEmpty() ? " | no safe route" : " | break the striped blocks");
+				if (goal == null && !blocked.isEmpty() && aim != null) {
+					status = routeTarget != null && !route.isEmpty()
+							? "Guiding to debris " + describe(player.blockPosition(), routeTarget) + " (" + blocked + ")"
+							: "No safe route: " + blocked;
+				}
 				graphics.centeredText(font, status, graphics.guiWidth() / 2, 30, 0xFF55FFFF);
 			}
 			if (System.currentTimeMillis() > bannerUntil) return;
@@ -120,6 +128,7 @@ public class DebrisFinder implements ClientModInitializer {
 				List<BlockPos> all = new ArrayList<>(scan(client));
 				all.sort(Comparator.comparingDouble((BlockPos p) -> p.distSqr(feet)));
 				found = List.copyOf(all.subList(0, Math.min(3, all.size())));
+				candidates = List.copyOf(all.subList(0, Math.min(8, all.size())));
 			}
 			// Every half second: re-check the route, and plan a new one if it is no longer good.
 			if (goal != null && client.player.blockPosition().distManhattan(goal) <= 2) {
@@ -134,9 +143,23 @@ public class DebrisFinder implements ClientModInitializer {
 					if (goal != null) {
 						route = findRoute(client.level, client.player.blockPosition(), goal, true);
 					} else {
-						// Only the nearest debris, so the guide never points at a different one.
-						if (!found.isEmpty()) {
-							route = findRoute(client.level, client.player.blockPosition(), found.get(0), false);
+						// Nearest safe debris first. At most 3 searches, to avoid lag.
+						routeTarget = null;
+						blocked = "";
+						int searches = 0;
+						for (BlockPos target : candidates) {
+							boolean lavaBeside = lavaNear(client.level, target, new HashMap<>())
+									|| lavaCanFlowTo(client.level, target);
+							if (!lavaBeside) {
+								route = findRoute(client.level, client.player.blockPosition(), target, false);
+								searches++;
+							}
+							if (!route.isEmpty()) {
+								routeTarget = target;
+								break;
+							}
+							if (blocked.isEmpty()) blocked = lavaBeside ? "nearest is by lava" : "no safe path to nearest";
+							if (searches >= 3) break;
 						}
 					}
 				}
@@ -167,6 +190,8 @@ public class DebrisFinder implements ClientModInitializer {
 						Vec3.atCenterOf(pos).add(0, 0.9, 0), TextGizmo.Style.whiteAndCentered()).setAlwaysOnTop();
 			}
 			if (client.level != null) drawMiningGuide(client.level);
+			// White box on the debris the stripes lead to.
+			if (goal == null && routeTarget != null && !route.isEmpty()) draw(routeTarget, ARGB.color(255, 255, 255, 255));
 			if (danger != null) {
 				draw(danger, ARGB.color(255, 255, 0, 0));
 			}
