@@ -33,6 +33,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.level.block.Blocks;
@@ -44,6 +45,7 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -57,6 +59,11 @@ public class DebrisFinder implements ClientModInitializer {
 	private List<BlockPos> lava = List.of();
 	private List<BlockPos> route = List.of();
 	private BlockPos danger;
+	private String banner = "";
+	private int bannerColor;
+	private long bannerUntil;
+	private boolean noRoute;
+	private boolean lowHealth;
 	private BlockPos goal; // set by /debris goto or home
 	private static final Path HOME = FabricLoader.getInstance().getConfigDir().resolve("debrisfinder-home.txt");
 	private boolean enabled = true;
@@ -70,12 +77,23 @@ public class DebrisFinder implements ClientModInitializer {
 
 		registerCommands();
 
+		// Large text near the top of the screen, so warnings aren't missed in chat.
+		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("debrisfinder", "banner"), (graphics, delta) -> {
+			if (System.currentTimeMillis() > bannerUntil) return;
+			var font = Minecraft.getInstance().font;
+			int x = graphics.guiWidth() / 2;
+			int y = graphics.guiHeight() / 5;
+			int half = font.width(banner) / 2 + 6;
+			graphics.fill(x - half, y - 5, x + half, y + 13, 0xB0000000);
+			graphics.centeredText(font, banner, x, y, bannerColor);
+		});
+
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (toggle.consumeClick()) {
 				enabled = !enabled;
 				ticks = 0;
 				if (client.player != null) {
-					client.player.sendOverlayMessage(Component.literal("Debris Finder: " + (enabled ? "ON" : "OFF")));
+					announce("Debris Finder: " + (enabled ? "ON" : "OFF"), 0xFFFFFFFF);
 				}
 			}
 
@@ -99,7 +117,7 @@ public class DebrisFinder implements ClientModInitializer {
 			if (goal != null && client.player.blockPosition().distManhattan(goal) <= 2) {
 				goal = null;
 				route = List.of();
-				client.player.sendOverlayMessage(Component.literal("You have arrived"));
+				announce("You have arrived", 0xFF55FF55);
 			}
 			if (ticks % 10 == 0) {
 				route = stillSafe(client.level, client.player.blockPosition(), route, goal != null);
@@ -115,6 +133,16 @@ public class DebrisFinder implements ClientModInitializer {
 					}
 				}
 			}
+			boolean missing = enabled && ticks > 0 && route.isEmpty() && (goal != null || !found.isEmpty());
+			if (missing && !noRoute && ticks % 10 == 0) announce("No safe route found here", 0xFFFFAA00);
+			if (ticks % 10 == 0) noRoute = missing;
+
+			boolean hurt = client.player.getHealth() <= 8;
+			if (hurt && !lowHealth) {
+				announce("WARNING: LOW HEALTH", 0xFFFF5555);
+				client.player.playSound(SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 0.5f);
+			}
+			lowHealth = hurt;
 			warn(client);
 			if (ticks % 5 == 0) {
 				scanHazards(client);
@@ -152,13 +180,16 @@ public class DebrisFinder implements ClientModInitializer {
 							BlockPos pos = context.getSource().getPlayer().blockPosition();
 							if (context.getSource().getPlayer().level().dimension() != Level.NETHER) {
 								context.getSource().sendFeedback(Component.literal("Set home while in the Nether"));
+								announce("Set home while in the Nether", 0xFFFFFF55);
 								return 0;
 							}
 							try {
 								Files.writeString(HOME, pos.getX() + " " + pos.getY() + " " + pos.getZ());
 								context.getSource().sendFeedback(Component.literal("Home set"));
+								announce("Home set", 0xFFFFFF55);
 							} catch (IOException e) {
 								context.getSource().sendFeedback(Component.literal("Could not save home"));
+								announce("Could not save home", 0xFFFFFF55);
 							}
 							return 1;
 						}))
@@ -167,8 +198,10 @@ public class DebrisFinder implements ClientModInitializer {
 								String[] p = Files.readString(HOME).trim().split(" ");
 								navigate(new BlockPos(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2])));
 								context.getSource().sendFeedback(Component.literal("Guiding you home"));
+								announce("Guiding you home", 0xFFFFFF55);
 							} catch (IOException | RuntimeException e) {
 								context.getSource().sendFeedback(Component.literal("No home set. Use /debris sethome"));
+								announce("No home set. Use /debris sethome", 0xFFFFFF55);
 							}
 							return 1;
 						}))
@@ -180,14 +213,22 @@ public class DebrisFinder implements ClientModInitializer {
 															IntegerArgumentType.getInteger(context, "y"),
 															IntegerArgumentType.getInteger(context, "z")));
 													context.getSource().sendFeedback(Component.literal("Guiding you there (Nether only)"));
+								announce("Guiding you there (Nether only)", 0xFFFFFF55);
 													return 1;
 												})))))
 						.then(ClientCommands.literal("stop").executes(context -> {
 							goal = null;
 							route = List.of();
 							context.getSource().sendFeedback(Component.literal("Back to finding debris"));
+								announce("Back to finding debris", 0xFFFFFF55);
 							return 1;
 						}))));
+	}
+
+	private void announce(String text, int color) {
+		banner = text;
+		bannerColor = color;
+		bannerUntil = System.currentTimeMillis() + 3000;
 	}
 
 	private void navigate(BlockPos destination) {
@@ -231,7 +272,7 @@ public class DebrisFinder implements ClientModInitializer {
 		}
 
 		if (danger != null && !danger.equals(previous)) {
-			client.player.sendOverlayMessage(Component.literal("DANGER: " + reason));
+			announce("DANGER: " + reason, 0xFFFF5555);
 			client.player.playSound(SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 0.5f);
 		}
 	}
