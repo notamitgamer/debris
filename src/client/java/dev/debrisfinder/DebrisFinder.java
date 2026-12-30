@@ -1,5 +1,8 @@
 package dev.debrisfinder;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -12,6 +15,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import org.lwjgl.sdl.SDLScancode;
 
 import net.minecraft.client.KeyMapping;
@@ -38,6 +42,9 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
@@ -50,6 +57,8 @@ public class DebrisFinder implements ClientModInitializer {
 	private List<BlockPos> lava = List.of();
 	private List<BlockPos> route = List.of();
 	private BlockPos danger;
+	private BlockPos goal; // set by /debris goto or home
+	private static final Path HOME = FabricLoader.getInstance().getConfigDir().resolve("debrisfinder-home.txt");
 	private boolean enabled = true;
 	private int ticks;
 
@@ -58,6 +67,8 @@ public class DebrisFinder implements ClientModInitializer {
 		KeyMapping toggle = KeyMappingHelper.registerKeyMapping(new KeyMapping(
 				"key.debrisfinder.toggle", InputConstants.Type.KEYBOARD,
 				SDLScancode.SDL_SCANCODE_N, KeyMapping.Category.MISC));
+
+		registerCommands();
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (toggle.consumeClick()) {
@@ -85,13 +96,22 @@ public class DebrisFinder implements ClientModInitializer {
 				found = List.copyOf(all.subList(0, Math.min(3, all.size())));
 			}
 			// Every half second: re-check the route, and plan a new one if it is no longer good.
+			if (goal != null && client.player.blockPosition().distManhattan(goal) <= 2) {
+				goal = null;
+				route = List.of();
+				client.player.sendOverlayMessage(Component.literal("You have arrived"));
+			}
 			if (ticks % 10 == 0) {
-				route = stillSafe(client.level, client.player.blockPosition(), route);
+				route = stillSafe(client.level, client.player.blockPosition(), route, goal != null);
 				if (route.isEmpty() || ticks % 40 == 0) {
 					route = List.of();
-					for (BlockPos target : found) {
-						route = findRoute(client.level, client.player.blockPosition(), target);
-						if (!route.isEmpty()) break;
+					if (goal != null) {
+						route = findRoute(client.level, client.player.blockPosition(), goal, true);
+					} else {
+						for (BlockPos target : found) {
+							route = findRoute(client.level, client.player.blockPosition(), target, false);
+							if (!route.isEmpty()) break;
+						}
 					}
 				}
 			}
@@ -122,6 +142,59 @@ public class DebrisFinder implements ClientModInitializer {
 				draw(pos, ARGB.color(255, 255, 40, 0));
 			}
 		});
+	}
+
+	// Client commands: handled on this computer, never sent to the server.
+	private void registerCommands() {
+		ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) -> dispatcher.register(
+				ClientCommands.literal("debris")
+						.then(ClientCommands.literal("sethome").executes(context -> {
+							BlockPos pos = context.getSource().getPlayer().blockPosition();
+							if (context.getSource().getPlayer().level().dimension() != Level.NETHER) {
+								context.getSource().sendFeedback(Component.literal("Set home while in the Nether"));
+								return 0;
+							}
+							try {
+								Files.writeString(HOME, pos.getX() + " " + pos.getY() + " " + pos.getZ());
+								context.getSource().sendFeedback(Component.literal("Home set"));
+							} catch (IOException e) {
+								context.getSource().sendFeedback(Component.literal("Could not save home"));
+							}
+							return 1;
+						}))
+						.then(ClientCommands.literal("home").executes(context -> {
+							try {
+								String[] p = Files.readString(HOME).trim().split(" ");
+								navigate(new BlockPos(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2])));
+								context.getSource().sendFeedback(Component.literal("Guiding you home"));
+							} catch (IOException | RuntimeException e) {
+								context.getSource().sendFeedback(Component.literal("No home set. Use /debris sethome"));
+							}
+							return 1;
+						}))
+						.then(ClientCommands.literal("goto")
+								.then(ClientCommands.argument("x", IntegerArgumentType.integer())
+										.then(ClientCommands.argument("y", IntegerArgumentType.integer())
+												.then(ClientCommands.argument("z", IntegerArgumentType.integer()).executes(context -> {
+													navigate(new BlockPos(IntegerArgumentType.getInteger(context, "x"),
+															IntegerArgumentType.getInteger(context, "y"),
+															IntegerArgumentType.getInteger(context, "z")));
+													context.getSource().sendFeedback(Component.literal("Guiding you there (Nether only)"));
+													return 1;
+												})))))
+						.then(ClientCommands.literal("stop").executes(context -> {
+							goal = null;
+							route = List.of();
+							context.getSource().sendFeedback(Component.literal("Back to finding debris"));
+							return 1;
+						}))));
+	}
+
+	private void navigate(BlockPos destination) {
+		goal = destination;
+		route = List.of();
+		enabled = true;
+		ticks = 0;
 	}
 
 	private static void draw(BlockPos pos, int color) {
@@ -216,16 +289,17 @@ public class DebrisFinder implements ClientModInitializer {
 	}
 
 	// Drops the steps already walked. Empty if the player left the route or it became unsafe.
-	private static List<BlockPos> stillSafe(ClientLevel level, BlockPos feet, List<BlockPos> path) {
-		if (path.size() < 2 || !isTarget(level.getBlockState(path.get(path.size() - 1)))) return List.of();
+	private static List<BlockPos> stillSafe(ClientLevel level, BlockPos feet, List<BlockPos> path, boolean travelling) {
+		if (path.size() < 2 || (!travelling && !isTarget(level.getBlockState(path.get(path.size() - 1))))) return List.of();
+		int end = travelling ? path.size() : path.size() - 1; // a debris route ends inside the debris
 		int nearest = 0;
-		for (int i = 1; i < path.size() - 1; i++) {
+		for (int i = 1; i < end; i++) {
 			if (path.get(i).distSqr(feet) < path.get(nearest).distSqr(feet)) nearest = i;
 		}
 		if (path.get(nearest).distManhattan(feet) > 2) return List.of();
 
 		Map<BlockPos, Boolean> cache = new HashMap<>();
-		for (int i = nearest + 1; i < Math.min(nearest + 11, path.size() - 1); i++) {
+		for (int i = nearest + 1; i < Math.min(nearest + 11, end); i++) {
 			BlockPos pos = path.get(i);
 			if (!safeStep(level, pos, cache)) return List.of();
 			for (BlockPos block : blocksToMine(level, path.get(i - 1), pos)) {
@@ -249,7 +323,7 @@ public class DebrisFinder implements ClientModInitializer {
 	// Border plus top-left to bottom-right stripes on the next blocks to mine.
 	private void drawMiningGuide(ClientLevel level) {
 		int color = ARGB.color(255, 80, 220, 255);
-		for (int i = 1; i < Math.min(11, route.size() - 1); i++) {
+		for (int i = 1; i < Math.min(11, goal != null ? route.size() : route.size() - 1); i++) {
 			BlockPos from = route.get(i - 1);
 			BlockPos to = route.get(i);
 			Direction forward = to.getX() > from.getX() ? Direction.EAST : to.getX() < from.getX() ? Direction.WEST
@@ -274,14 +348,15 @@ public class DebrisFinder implements ClientModInitializer {
 	private record Node(BlockPos pos, int cost, int score) {}
 
 	// A* over a 1x2 tunnel with one-block stairs. Empty if no safe route is found.
-	private static List<BlockPos> findRoute(ClientLevel level, BlockPos start, BlockPos target) {
+	private static List<BlockPos> findRoute(ClientLevel level, BlockPos start, BlockPos target, boolean travelling) {
 		PriorityQueue<Node> open = new PriorityQueue<>(Comparator.comparingInt(Node::score));
 		Map<BlockPos, BlockPos> parent = new HashMap<>();
 		Map<BlockPos, Integer> best = new HashMap<>();
 		Map<BlockPos, Boolean> cache = new HashMap<>();
 		Map<BlockPos, Boolean> flow = new HashMap<>();
 		// Never lead to debris that would open into lava.
-		if (lavaNear(level, target, cache) || lavaCanFlowTo(level, target)) return List.of();
+		if (!travelling && (lavaNear(level, target, cache) || lavaCanFlowTo(level, target))) return List.of();
+		BlockPos closest = start;
 		open.add(new Node(start, 0, start.distManhattan(target)));
 		best.put(start, 0);
 
@@ -289,18 +364,17 @@ public class DebrisFinder implements ClientModInitializer {
 			Node node = open.poll();
 			BlockPos pos = node.pos();
 
+			if (pos.distManhattan(target) < closest.distManhattan(target)) closest = pos;
 			if (pos.distManhattan(target) <= 1 || pos.above().distManhattan(target) <= 1) {
-				List<BlockPos> path = new ArrayList<>();
-				for (BlockPos p = pos; p != null; p = parent.get(p)) path.add(p);
-				Collections.reverse(path);
-				path.add(target);
+				List<BlockPos> path = pathTo(pos, parent);
+				if (!travelling) path.add(target);
 				return path;
 			}
 
 			for (Direction dir : Direction.Plane.HORIZONTAL) {
 				for (int dy = -1; dy <= 1; dy++) {
 					BlockPos next = pos.relative(dir).above(dy);
-					int cost = node.cost() + 1 + Math.abs(dy);
+					int cost = node.cost() + 1 + Math.abs(dy) + blocksToMine(level, pos, next).size();
 					if (cost >= best.getOrDefault(next, Integer.MAX_VALUE)) continue;
 					if (!safeStep(level, next, cache)) continue;
 					if (blocksToMine(level, pos, next).stream()
@@ -311,7 +385,18 @@ public class DebrisFinder implements ClientModInitializer {
 				}
 			}
 		}
+		// Far destination: go as close as possible, then plan the next section.
+		if (travelling && start.distManhattan(target) - closest.distManhattan(target) >= 3) {
+			return pathTo(closest, parent);
+		}
 		return List.of();
+	}
+
+	private static List<BlockPos> pathTo(BlockPos end, Map<BlockPos, BlockPos> parent) {
+		List<BlockPos> path = new ArrayList<>();
+		for (BlockPos p = end; p != null; p = parent.get(p)) path.add(p);
+		Collections.reverse(path);
+		return path;
 	}
 
 	// Only the closest exposed lava, so big lakes don't cause lag.
