@@ -6,6 +6,10 @@ Client-side Fabric mod for Minecraft 26.3. Nether only.
 - Draws a route that tries to avoid lava
 - Marks nearby lava and warns when the block you look at has lava near it
 - **N** toggles it; sneaking hides it
+- Striped outlines show which blocks to break
+- `/debris sethome`, `/debris home`, `/debris goto x y z`, `/debris stop`
+
+Full feature list: https://notamitgamer.github.io/debris/
 
 **Download:** [latest release](https://github.com/notamitgamer/debris/releases/latest). Put the jar and Fabric API in your `mods` folder.
 
