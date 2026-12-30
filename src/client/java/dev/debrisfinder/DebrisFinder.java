@@ -1,5 +1,6 @@
 package dev.debrisfinder;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -7,6 +8,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.HashSet;
+import java.util.Set;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import org.lwjgl.sdl.SDLScancode;
@@ -81,11 +84,15 @@ public class DebrisFinder implements ClientModInitializer {
 				all.sort(Comparator.comparingDouble((BlockPos p) -> p.distSqr(feet)));
 				found = List.copyOf(all.subList(0, Math.min(3, all.size())));
 			}
-			if (ticks % 40 == 0) {
-				route = List.of();
-				for (BlockPos target : found) {
-					route = findRoute(client.level, client.player.blockPosition(), target);
-					if (!route.isEmpty()) break;
+			// Every half second: re-check the route, and plan a new one if it is no longer good.
+			if (ticks % 10 == 0) {
+				route = stillSafe(client.level, client.player.blockPosition(), route);
+				if (route.isEmpty() || ticks % 40 == 0) {
+					route = List.of();
+					for (BlockPos target : found) {
+						route = findRoute(client.level, client.player.blockPosition(), target);
+						if (!route.isEmpty()) break;
+					}
 				}
 			}
 			warn(client);
@@ -107,6 +114,7 @@ public class DebrisFinder implements ClientModInitializer {
 				Gizmos.line(Vec3.atCenterOf(route.get(i - 1)), Vec3.atCenterOf(route.get(i)),
 						ARGB.color(255, 40, 255, 90), 4.0f).setAlwaysOnTop();
 			}
+			if (client.level != null) drawMiningGuide(client.level);
 			if (danger != null) {
 				draw(danger, ARGB.color(255, 255, 0, 0));
 			}
@@ -143,6 +151,8 @@ public class DebrisFinder implements ClientModInitializer {
 
 			if (lavaNear(level, target, new HashMap<>())) {
 				reason = "LAVA nearby";
+			} else if (lavaCanFlowTo(level, target)) {
+				reason = "LAVA can flow through";
 			}
 			if (reason != null) danger = target.immutable();
 		}
@@ -181,6 +191,86 @@ public class DebrisFinder implements ClientModInitializer {
 				&& !(level.getBlockState(feet.above(3)).getBlock() instanceof FallingBlock);
 	}
 
+	// Follows the open space touching a block, sideways and upward, looking for lava that could pour in.
+	private static boolean lavaCanFlowTo(ClientLevel level, BlockPos block) {
+		ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+		Set<BlockPos> seen = new HashSet<>();
+		queue.add(block);
+		seen.add(block);
+
+		while (!queue.isEmpty() && seen.size() < 200) {
+			BlockPos pos = queue.poll();
+			for (Direction dir : Direction.values()) {
+				if (dir == Direction.DOWN) continue;
+				BlockPos next = pos.relative(dir);
+				if (Math.abs(next.getX() - block.getX()) > 7 || Math.abs(next.getZ() - block.getZ()) > 7
+						|| next.getY() - block.getY() > 8 || !seen.add(next)) continue;
+				BlockState state = level.getBlockState(next);
+				if (state.getFluidState().is(FluidTags.LAVA)) return true;
+				if (state.getCollisionShape(level, next).isEmpty() || state.getBlock() instanceof FallingBlock) {
+					queue.add(next);
+				}
+			}
+		}
+		return false;
+	}
+
+	// Drops the steps already walked. Empty if the player left the route or it became unsafe.
+	private static List<BlockPos> stillSafe(ClientLevel level, BlockPos feet, List<BlockPos> path) {
+		if (path.size() < 2 || !isTarget(level.getBlockState(path.get(path.size() - 1)))) return List.of();
+		int nearest = 0;
+		for (int i = 1; i < path.size() - 1; i++) {
+			if (path.get(i).distSqr(feet) < path.get(nearest).distSqr(feet)) nearest = i;
+		}
+		if (path.get(nearest).distManhattan(feet) > 2) return List.of();
+
+		Map<BlockPos, Boolean> cache = new HashMap<>();
+		for (int i = nearest + 1; i < Math.min(nearest + 11, path.size() - 1); i++) {
+			BlockPos pos = path.get(i);
+			if (!safeStep(level, pos, cache)) return List.of();
+			for (BlockPos block : blocksToMine(level, path.get(i - 1), pos)) {
+				if (lavaCanFlowTo(level, block)) return List.of();
+			}
+		}
+		return List.copyOf(path.subList(nearest, path.size()));
+	}
+
+	// Solid blocks to remove to move one step, including stair headroom.
+	private static List<BlockPos> blocksToMine(ClientLevel level, BlockPos from, BlockPos to) {
+		List<BlockPos> blocks = new ArrayList<>();
+		blocks.add(to.above());
+		blocks.add(to);
+		if (to.getY() > from.getY()) blocks.add(from.above(2));
+		if (to.getY() < from.getY()) blocks.add(to.above(2));
+		blocks.removeIf(p -> level.getBlockState(p).getCollisionShape(level, p).isEmpty());
+		return blocks;
+	}
+
+	// Border plus top-left to bottom-right stripes on the next blocks to mine.
+	private void drawMiningGuide(ClientLevel level) {
+		int color = ARGB.color(255, 80, 220, 255);
+		for (int i = 1; i < Math.min(11, route.size() - 1); i++) {
+			BlockPos from = route.get(i - 1);
+			BlockPos to = route.get(i);
+			Direction forward = to.getX() > from.getX() ? Direction.EAST : to.getX() < from.getX() ? Direction.WEST
+					: to.getZ() > from.getZ() ? Direction.SOUTH : Direction.NORTH;
+			Direction right = forward.getClockWise();
+
+			for (BlockPos block : blocksToMine(level, from, to)) {
+				draw(block, color);
+				// Middle of the face the player is looking at.
+				Vec3 face = Vec3.atCenterOf(block).add(-0.502 * forward.getStepX(), 0, -0.502 * forward.getStepZ());
+				double[][] stripes = {{0, 0.5, 0.5, 0}, {0, 1, 1, 0}, {0.5, 1, 1, 0.5}};
+				for (double[] l : stripes) {
+					Gizmos.line(
+							face.add(right.getStepX() * (l[0] - 0.5), l[1] - 0.5, right.getStepZ() * (l[0] - 0.5)),
+							face.add(right.getStepX() * (l[2] - 0.5), l[3] - 0.5, right.getStepZ() * (l[2] - 0.5)),
+							color, 3.0f).setAlwaysOnTop();
+				}
+			}
+		}
+	}
+
 	private record Node(BlockPos pos, int cost, int score) {}
 
 	// A* over a 1x2 tunnel with one-block stairs. Empty if no safe route is found.
@@ -189,8 +279,9 @@ public class DebrisFinder implements ClientModInitializer {
 		Map<BlockPos, BlockPos> parent = new HashMap<>();
 		Map<BlockPos, Integer> best = new HashMap<>();
 		Map<BlockPos, Boolean> cache = new HashMap<>();
+		Map<BlockPos, Boolean> flow = new HashMap<>();
 		// Never lead to debris that would open into lava.
-		if (lavaNear(level, target, cache)) return List.of();
+		if (lavaNear(level, target, cache) || lavaCanFlowTo(level, target)) return List.of();
 		open.add(new Node(start, 0, start.distManhattan(target)));
 		best.put(start, 0);
 
@@ -212,6 +303,8 @@ public class DebrisFinder implements ClientModInitializer {
 					int cost = node.cost() + 1 + Math.abs(dy);
 					if (cost >= best.getOrDefault(next, Integer.MAX_VALUE)) continue;
 					if (!safeStep(level, next, cache)) continue;
+					if (blocksToMine(level, pos, next).stream()
+							.anyMatch(b -> flow.computeIfAbsent(b, k -> lavaCanFlowTo(level, k)))) continue;
 					best.put(next, cost);
 					parent.put(next, pos);
 					open.add(new Node(next, cost, cost + next.distManhattan(target) * 2));
