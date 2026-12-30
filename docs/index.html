@@ -1,17 +1,40 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Debris Finder</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Debris Finder, a Fabric mod</title>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=VT323&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#140c0e;--card:#22151a;--text:#f4e9ea;--mut:#b59ea3;--pink:#ff4fd8;--green:#38f07a}
-*{box-sizing:border-box;margin:0}body{background:radial-gradient(circle at 50% -10%,#4a1c22,var(--bg) 55%);color:var(--text);font:16px/1.6 system-ui,sans-serif;padding:24px}
-main{max-width:760px;margin:auto}header{text-align:center;padding:56px 0 32px}h1{font-size:clamp(2.2rem,8vw,3.6rem);letter-spacing:-.03em}
-p,li{color:var(--mut)}a.btn{display:inline-block;margin-top:20px;background:var(--pink);color:#1a0712;padding:12px 26px;border-radius:99px;font-weight:700;text-decoration:none}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}section{margin-top:40px}h2{margin-bottom:12px}
-.card{background:var(--card);border:1px solid #ffffff14;border-radius:16px;padding:18px}b{color:var(--text)}ol{padding-left:20px}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:22px/1.3 VT323,monospace;color:#eee;background-color:#4b1d1d;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' shape-rendering='crispEdges'%3E%3Cpath fill='%235c2525' d='M0 0h16v8H0zM32 8h16v16H32zM8 32h24v8H8zM48 40h16v8H48zM24 56h16v8H24z'/%3E%3Cpath fill='%23381414' d='M16 16h8v8h-8zM48 0h8v8h-8zM0 48h16v8H0zM40 32h8v8h-8z'/%3E%3C/svg%3E")}
+main{max-width:720px;margin:auto;padding:24px 14px}
+h1,h2{font-family:'Pixelify Sans',monospace;text-shadow:4px 4px #000}
+h1{font-size:clamp(2.6rem,11vw,4.6rem);line-height:1;text-align:center;margin:24px 0 8px}h2{margin:36px 0 12px}
+.sub{text-align:center;text-shadow:2px 2px #000}
+.panel{background:#c6c6c6;color:#222;padding:16px;border:4px solid;border-color:#fff #555 #555 #fff;box-shadow:0 0 0 4px #000}
+.btn{display:block;width:100%;max-width:420px;margin:14px auto;padding:10px;text-align:center;font:24px VT323,monospace;color:#fff;text-shadow:2px 2px #333;text-decoration:none;background:#777;border:4px solid;border-color:#aaa #444 #444 #aaa;outline:3px solid #000;cursor:pointer}
+.btn:hover,.btn:focus-visible{background:#6d7fb8;outline-color:#fff}
+#wall{display:grid;grid-template-columns:repeat(9,1fr);border:4px solid #000;margin-top:24px}
+#wall i{aspect-ratio:1;background:#6e2f2f;box-shadow:inset 6px 6px #7d3838,inset -6px -6px #5a2424;position:relative}
+#wall.on .d::after{content:"";position:absolute;inset:0;border:4px solid #ff4fd8;background:#5b4038cc}
+#wall.on .l::after{content:"";position:absolute;inset:0;border:4px solid #ff2800;background:#e8741c}
+#wall.on .r::before{content:"";position:absolute;inset:38%;background:#38f07a}
+.slot{display:flex;gap:14px;align-items:center;margin-bottom:10px}
+.slot b{flex:none;width:52px;height:52px;background:#8b8b8b;border:4px solid;border-color:#373737 #fff #fff #373737;display:grid;place-items:center}
+.slot b::after{content:"";width:28px;height:28px;background:var(--c);box-shadow:inset -6px -6px #0005}
+.chat{background:#000a;padding:14px}kbd{background:#eee;color:#222;padding:0 10px;border-bottom:4px solid #888}
+ol{padding-left:28px}footer{margin:36px 0;text-align:center;color:#d9b8b8}
 </style></head><body><main>
-<header><h1>Debris Finder</h1><p>Find ancient debris in the Nether. Fabric, Minecraft 26.3.</p><a class="btn" href="https://github.com/notamitgamer/debris/releases/latest">Download the jar</a></header>
-<section><h2>How it works</h2><div class="grid">
-<div class="card"><b style="color:var(--pink)">Nearest 3</b><p>Reads the chunks your game has loaded and labels the closest debris.</p></div>
-<div class="card"><b style="color:var(--green)">Route</b><p>Draws a tunnel path that tries to avoid lava and drops.</p></div>
-<div class="card"><b style="color:#ff6a3d">Lava</b><p>Marks lava close to you and warns you before you mine near it.</p></div></div></section>
-<section><h2>How to use</h2><div class="card"><ol><li>Install Fabric Loader for 26.3.</li><li>Put Fabric API and the Debris Finder jar in your mods folder.</li><li>Go to the Nether. Press <b>N</b> to toggle. Sneak to hide.</li><li>Follow the green line, mining that block and the one above.</li></ol></div></section>
-<section><p><b>Stay careful:</b> the route isn’t guaranteed safe. Most public servers ban x-ray mods.</p></section>
-</main></body></html>
+<h1>Debris Finder</h1><p class="sub">A Fabric mod for Minecraft 26.3 that finds ancient debris in the Nether.</p>
+<div id="wall" aria-label="Demo wall of netherrack"></div>
+<button class="btn" id="n" aria-pressed="false">Press N to see through the wall</button>
+<a class="btn" href="https://github.com/notamitgamer/debris/releases/latest">Download the jar</a>
+<h2>What you see</h2><div class="panel">
+<div class="slot"><b style="--c:#ff4fd8"></b><span>The 3 nearest debris, with distance and direction</span></div>
+<div class="slot"><b style="--c:#38f07a"></b><span>A route to them that tries to avoid lava and drops</span></div>
+<div class="slot"><b style="--c:#e8741c"></b><span>Lava close to you, plus a warning before you mine near it</span></div></div>
+<h2>Install</h2><div class="panel"><ol><li>Install Fabric Loader for 26.3.</li><li>Download Fabric API and the Debris Finder jar.</li><li>Put both in your mods folder and start the game.</li></ol></div>
+<h2>In game</h2><div class="chat"><p><kbd>N</kbd> turns it on or off</p><p><kbd>Shift</kbd> hides it while you sneak</p><p style="color:#ff6b6b">The route is not guaranteed safe. Watch for lava.</p></div>
+<footer>Most public servers ban x-ray mods. Ask the owner first.<br>Not affiliated with Mojang or Microsoft.</footer>
+</main><script>
+const w=document.getElementById('wall'),m={12:'d',7:'d',41:'d',29:'l',30:'l',36:'r',37:'r',38:'r',39:'r',40:'r'};
+for(let i=0;i<45;i++){const c=document.createElement('i');c.className=m[i]||'';w.append(c)}
+const b=document.getElementById('n'),t=()=>b.setAttribute('aria-pressed',w.classList.toggle('on'));
+b.onclick=t;addEventListener('keydown',e=>{if(e.key.toLowerCase()==='n')t()});
+</script></body></html>
