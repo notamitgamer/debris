@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Debris Finder</title>
+<style>
+:root{--bg:#140c0e;--card:#22151a;--text:#f4e9ea;--mut:#b59ea3;--pink:#ff4fd8;--green:#38f07a}
+*{box-sizing:border-box;margin:0}body{background:radial-gradient(circle at 50% -10%,#4a1c22,var(--bg) 55%);color:var(--text);font:16px/1.6 system-ui,sans-serif;padding:24px}
+main{max-width:760px;margin:auto}header{text-align:center;padding:56px 0 32px}h1{font-size:clamp(2.2rem,8vw,3.6rem);letter-spacing:-.03em}
+p,li{color:var(--mut)}a.btn{display:inline-block;margin-top:20px;background:var(--pink);color:#1a0712;padding:12px 26px;border-radius:99px;font-weight:700;text-decoration:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}section{margin-top:40px}h2{margin-bottom:12px}
+.card{background:var(--card);border:1px solid #ffffff14;border-radius:16px;padding:18px}b{color:var(--text)}ol{padding-left:20px}
+</style></head><body><main>
+<header><h1>Debris Finder</h1><p>Find ancient debris in the Nether. Fabric, Minecraft 26.3.</p><a class="btn" href="https://github.com/notamitgamer/debris/releases/latest">Download the jar</a></header>
+<section><h2>How it works</h2><div class="grid">
+<div class="card"><b style="color:var(--pink)">Nearest 3</b><p>Reads the chunks your game has loaded and labels the closest debris.</p></div>
+<div class="card"><b style="color:var(--green)">Route</b><p>Draws a tunnel path that tries to avoid lava and drops.</p></div>
+<div class="card"><b style="color:#ff6a3d">Lava</b><p>Marks lava close to you and warns you before you mine near it.</p></div></div></section>
+<section><h2>How to use</h2><div class="card"><ol><li>Install Fabric Loader for 26.3.</li><li>Put Fabric API and the Debris Finder jar in your mods folder.</li><li>Go to the Nether. Press <b>N</b> to toggle. Sneak to hide.</li><li>Follow the green line, mining that block and the one above.</li></ol></div></section>
+<section><p><b>Stay careful:</b> the route isn’t guaranteed safe. Most public servers ban x-ray mods.</p></section>
+</main></body></html>

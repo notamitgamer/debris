@@ -1,0 +1,26 @@
+name: build
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '*.md']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - run: chmod +x gradlew && ./gradlew build -Pversion=1.1.${{ github.run_number }} -Pmod_version=1.1.${{ github.run_number }}
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: 1.1.${{ github.run_number }}
+        run: |
+          rm -f build/libs/*-sources.jar
+          gh release create "v$V" build/libs/*.jar --title "Debris Finder $V" --notes "For Minecraft 26.3 (Fabric). Needs Fabric API."

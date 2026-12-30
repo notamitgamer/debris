@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "debrisfinder",
+  "version": "${version}",
+  "name": "Debris Finder",
+  "description": "Highlights ancient debris and netherite blocks through walls. Press N to toggle.",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.debrisfinder.DebrisFinder"] },
+  "depends": {
+    "fabricloader": "*",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

@@ -1,0 +1,287 @@
+package dev.debrisfinder;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import org.lwjgl.sdl.SDLScancode;
+
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
+import net.minecraft.gizmos.GizmoStyle;
+import net.minecraft.gizmos.Gizmos;
+import net.minecraft.gizmos.TextGizmo;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.network.chat.Component;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.ARGB;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
+
+public class DebrisFinder implements ClientModInitializer {
+	private static final int RADIUS = 6;          // chunks in each direction
+	private static final int SCAN_INTERVAL = 20;  // ticks (1 second)
+
+	private List<BlockPos> found = List.of();
+	private List<BlockPos> lava = List.of();
+	private List<BlockPos> route = List.of();
+	private BlockPos danger;
+	private boolean enabled = true;
+	private int ticks;
+
+	@Override
+	public void onInitializeClient() {
+		KeyMapping toggle = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.debrisfinder.toggle", InputConstants.Type.KEYBOARD,
+				SDLScancode.SDL_SCANCODE_N, KeyMapping.Category.MISC));
+
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			while (toggle.consumeClick()) {
+				enabled = !enabled;
+				ticks = 0;
+				if (client.player != null) {
+					client.player.sendOverlayMessage(Component.literal("Debris Finder: " + (enabled ? "ON" : "OFF")));
+				}
+			}
+
+			// Nether only, and hidden while sneaking.
+			if (!enabled || client.level == null || client.player == null
+					|| client.level.dimension() != Level.NETHER || client.player.isShiftKeyDown()) {
+				found = List.of();
+				lava = List.of();
+				route = List.of();
+				danger = null;
+				return;
+			}
+
+			if (ticks % SCAN_INTERVAL == 0) {
+				BlockPos feet = client.player.blockPosition();
+				List<BlockPos> all = new ArrayList<>(scan(client));
+				all.sort(Comparator.comparingDouble((BlockPos p) -> p.distSqr(feet)));
+				found = List.copyOf(all.subList(0, Math.min(3, all.size())));
+			}
+			if (ticks % 40 == 0) {
+				route = List.of();
+				for (BlockPos target : found) {
+					route = findRoute(client.level, client.player.blockPosition(), target);
+					if (!route.isEmpty()) break;
+				}
+			}
+			warn(client);
+			if (ticks % 5 == 0) {
+				scanHazards(client);
+			}
+			ticks++;
+		});
+
+		LevelRenderEvents.BEFORE_GIZMOS.register(context -> {
+			Minecraft client = Minecraft.getInstance();
+			for (int i = 0; i < found.size() && client.player != null; i++) {
+				BlockPos pos = found.get(i);
+				draw(pos, ARGB.color(255, 255, 60, 220));
+				Gizmos.billboardText((i + 1) + ": " + describe(client.player.blockPosition(), pos),
+						Vec3.atCenterOf(pos).add(0, 0.9, 0), TextGizmo.Style.whiteAndCentered()).setAlwaysOnTop();
+			}
+			for (int i = 1; i < route.size(); i++) {
+				Gizmos.line(Vec3.atCenterOf(route.get(i - 1)), Vec3.atCenterOf(route.get(i)),
+						ARGB.color(255, 40, 255, 90), 4.0f).setAlwaysOnTop();
+			}
+			if (danger != null) {
+				draw(danger, ARGB.color(255, 255, 0, 0));
+			}
+			for (BlockPos pos : lava) {
+				draw(pos, ARGB.color(255, 255, 40, 0));
+			}
+		});
+	}
+
+	private static void draw(BlockPos pos, int color) {
+		Gizmos.cuboid(pos, GizmoStyle.stroke(color, 3.0f)).setAlwaysOnTop();
+	}
+
+	private static String describe(BlockPos from, BlockPos to) {
+		int dx = to.getX() - from.getX();
+		int dy = to.getY() - from.getY();
+		int dz = to.getZ() - from.getZ();
+		String ns = Math.abs(dz) * 2 < Math.abs(dx) ? "" : dz < 0 ? "N" : "S";
+		String ew = Math.abs(dx) * 2 < Math.abs(dz) ? "" : dx < 0 ? "W" : "E";
+		String height = dy == 0 ? "level" : Math.abs(dy) + (dy > 0 ? " up" : " down");
+		return Math.round(Math.sqrt(from.distSqr(to))) + "m " + ns + ew + ", " + height;
+	}
+
+	// Red outline and a sound when the block you look at hides a danger.
+	private void warn(Minecraft client) {
+		BlockPos previous = danger;
+		danger = null;
+		String reason = null;
+
+		if (client.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
+			ClientLevel level = client.level;
+			BlockPos target = hit.getBlockPos();
+			BlockPos behind = target.relative(hit.getDirection().getOpposite());
+
+			if (lavaNear(level, target, new HashMap<>())) {
+				reason = "LAVA nearby";
+			}
+			if (reason != null) danger = target.immutable();
+		}
+
+		if (danger != null && !danger.equals(previous)) {
+			client.player.sendOverlayMessage(Component.literal("DANGER: " + reason));
+			client.player.playSound(SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 0.5f);
+		}
+	}
+
+	// True if there is lava within 2 blocks.
+	private static boolean lavaNear(ClientLevel level, BlockPos center, Map<BlockPos, Boolean> cache) {
+		for (BlockPos pos : BlockPos.betweenClosed(center.offset(-2, -2, -2), center.offset(2, 2, 2))) {
+			Boolean isLava = cache.get(pos);
+			if (isLava == null) {
+				isLava = level.getBlockState(pos).getFluidState().is(FluidTags.LAVA);
+				cache.put(pos.immutable(), isLava);
+			}
+			if (isLava) return true;
+		}
+		return false;
+	}
+
+	private static boolean safeStep(ClientLevel level, BlockPos feet, Map<BlockPos, Boolean> cache) {
+		BlockState floor = level.getBlockState(feet.below());
+		if (floor.getCollisionShape(level, feet.below()).isEmpty() || !floor.getFluidState().isEmpty()) return false;
+		if (floor.is(Blocks.MAGMA_BLOCK)) return false;
+		for (int y = 0; y < 2; y++) {
+			BlockPos pos = feet.above(y);
+			if (level.getBlockState(pos).getDestroySpeed(level, pos) < 0) return false;
+			if (lavaNear(level, pos, cache)) return false;
+			if (level.getBlockState(pos).is(Blocks.FIRE) || level.getBlockState(pos).is(Blocks.SOUL_FIRE)) return false;
+		}
+		// Two blocks up also covers the extra headroom used on stairs.
+		return !(level.getBlockState(feet.above(2)).getBlock() instanceof FallingBlock)
+				&& !(level.getBlockState(feet.above(3)).getBlock() instanceof FallingBlock);
+	}
+
+	private record Node(BlockPos pos, int cost, int score) {}
+
+	// A* over a 1x2 tunnel with one-block stairs. Empty if no safe route is found.
+	private static List<BlockPos> findRoute(ClientLevel level, BlockPos start, BlockPos target) {
+		PriorityQueue<Node> open = new PriorityQueue<>(Comparator.comparingInt(Node::score));
+		Map<BlockPos, BlockPos> parent = new HashMap<>();
+		Map<BlockPos, Integer> best = new HashMap<>();
+		Map<BlockPos, Boolean> cache = new HashMap<>();
+		// Never lead to debris that would open into lava.
+		if (lavaNear(level, target, cache)) return List.of();
+		open.add(new Node(start, 0, start.distManhattan(target)));
+		best.put(start, 0);
+
+		for (int visited = 0; !open.isEmpty() && visited < 6000; visited++) {
+			Node node = open.poll();
+			BlockPos pos = node.pos();
+
+			if (pos.distManhattan(target) <= 1 || pos.above().distManhattan(target) <= 1) {
+				List<BlockPos> path = new ArrayList<>();
+				for (BlockPos p = pos; p != null; p = parent.get(p)) path.add(p);
+				Collections.reverse(path);
+				path.add(target);
+				return path;
+			}
+
+			for (Direction dir : Direction.Plane.HORIZONTAL) {
+				for (int dy = -1; dy <= 1; dy++) {
+					BlockPos next = pos.relative(dir).above(dy);
+					int cost = node.cost() + 1 + Math.abs(dy);
+					if (cost >= best.getOrDefault(next, Integer.MAX_VALUE)) continue;
+					if (!safeStep(level, next, cache)) continue;
+					best.put(next, cost);
+					parent.put(next, pos);
+					open.add(new Node(next, cost, cost + next.distManhattan(target) * 2));
+				}
+			}
+		}
+		return List.of();
+	}
+
+	// Only the closest exposed lava, so big lakes don't cause lag.
+	private void scanHazards(Minecraft client) {
+		ClientLevel level = client.level;
+		BlockPos feet = client.player.blockPosition();
+		List<BlockPos> near = new ArrayList<>();
+
+		for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-5, -4, -5), feet.offset(5, 4, 5))) {
+			if (level.getBlockState(pos).getFluidState().is(FluidTags.LAVA) && isExposed(level, pos)) {
+				near.add(pos.immutable());
+			}
+		}
+
+		near.sort(Comparator.comparingDouble((BlockPos p) -> p.distSqr(feet)));
+		lava = List.copyOf(near.subList(0, Math.min(24, near.size())));
+	}
+
+	private static boolean isExposed(ClientLevel level, BlockPos pos) {
+		for (Direction dir : Direction.values()) {
+			if (!level.getBlockState(pos.relative(dir)).getFluidState().is(FluidTags.LAVA)) return true;
+		}
+		return false;
+	}
+
+	private static List<BlockPos> scan(Minecraft client) {
+		ClientLevel level = client.level;
+		List<BlockPos> result = new ArrayList<>();
+		int centerX = client.player.chunkPosition().x();
+		int centerZ = client.player.chunkPosition().z();
+
+		for (int cx = centerX - RADIUS; cx <= centerX + RADIUS; cx++) {
+			for (int cz = centerZ - RADIUS; cz <= centerZ + RADIUS; cz++) {
+				LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+				if (chunk == null) continue;
+
+				LevelChunkSection[] sections = chunk.getSections();
+				for (int i = 0; i < sections.length; i++) {
+					LevelChunkSection section = sections[i];
+					// Cheap palette check skips almost every section.
+					if (section.hasOnlyAir() || !section.maybeHas(DebrisFinder::isTarget)) continue;
+
+					int baseY = SectionPos.sectionToBlockCoord(level.getMinSectionY() + i);
+					for (int x = 0; x < 16; x++) {
+						for (int y = 0; y < 16; y++) {
+							for (int z = 0; z < 16; z++) {
+								if (isTarget(section.getBlockState(x, y, z))) {
+									result.add(new BlockPos(
+											SectionPos.sectionToBlockCoord(cx) + x,
+											baseY + y,
+											SectionPos.sectionToBlockCoord(cz) + z));
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return result;
+	}
+
+	private static boolean isTarget(BlockState state) {
+		return state.is(Blocks.ANCIENT_DEBRIS) || state.is(Blocks.NETHERITE_BLOCK);
+	}
+}
