@@ -25,6 +25,7 @@ ol{padding-left:28px}footer{margin:36px 0;text-align:center;color:#d9b8b8}
 <div id="wall" aria-label="Demo wall of netherrack"></div>
 <button class="btn" id="n" aria-pressed="false">Press N to see through the wall</button>
 <a class="btn" href="https://github.com/notamitgamer/debris/releases/latest">Download the jar</a>
+<p class="sub" id="ver">Latest version: see the releases page</p>
 <h2>What you see</h2><div class="panel">
 <div class="slot"><b style="--c:#ff4fd8"></b><span>The 3 nearest debris, with distance and direction</span></div>
 <div class="slot"><b style="--c:#38f07a"></b><span>A route to them that tries to avoid lava and drops</span></div>
@@ -42,4 +43,6 @@ const w=document.getElementById('wall'),m={12:'d',7:'d',41:'d',9:'l',10:'l',36:'
 for(let i=0;i<45;i++){const c=document.createElement('i');c.className=m[i]||'';w.append(c)}
 const b=document.getElementById('n'),t=()=>b.setAttribute('aria-pressed',w.classList.toggle('on'));
 b.onclick=t;addEventListener('keydown',e=>{if(e.key.toLowerCase()==='n')t()});
+fetch('https://api.github.com/repos/notamitgamer/debris/releases/latest').then(r=>r.ok?r.json():Promise.reject()).then(r=>{
+document.getElementById('ver').textContent='Latest version: '+r.tag_name.replace(/^v/,'')+', for Minecraft 26.3'}).catch(()=>{});
 </script></body></html>
