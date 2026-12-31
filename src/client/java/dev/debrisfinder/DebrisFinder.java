@@ -29,6 +29,7 @@ import net.minecraft.gizmos.Gizmos;
 import net.minecraft.gizmos.TextGizmo;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -148,8 +149,7 @@ public class DebrisFinder implements ClientModInitializer {
 						blocked = "";
 						int searches = 0;
 						for (BlockPos target : candidates) {
-							boolean lavaBeside = lavaNear(client.level, target, new HashMap<>())
-									|| lavaCanFlowTo(client.level, target);
+							boolean lavaBeside = lavaCanFlowTo(client.level, target);
 							if (!lavaBeside) {
 								route = findRoute(client.level, client.player.blockPosition(), target, false);
 								searches++;
@@ -292,9 +292,7 @@ public class DebrisFinder implements ClientModInitializer {
 			BlockPos target = hit.getBlockPos();
 			BlockPos behind = target.relative(hit.getDirection().getOpposite());
 
-			if (lavaNear(level, target, new HashMap<>())) {
-				reason = "LAVA nearby";
-			} else if (lavaCanFlowTo(level, target)) {
+			if (lavaCanFlowTo(level, target)) {
 				reason = "LAVA can flow through";
 			}
 			if (reason != null) danger = target.immutable();
@@ -306,19 +304,6 @@ public class DebrisFinder implements ClientModInitializer {
 		}
 	}
 
-	// True if there is lava within 2 blocks.
-	private static boolean lavaNear(ClientLevel level, BlockPos center, Map<BlockPos, Boolean> cache) {
-		for (BlockPos pos : BlockPos.betweenClosed(center.offset(-2, -2, -2), center.offset(2, 2, 2))) {
-			Boolean isLava = cache.get(pos);
-			if (isLava == null) {
-				isLava = level.getBlockState(pos).getFluidState().is(FluidTags.LAVA);
-				cache.put(pos.immutable(), isLava);
-			}
-			if (isLava) return true;
-		}
-		return false;
-	}
-
 	private static boolean safeStep(ClientLevel level, BlockPos feet, Map<BlockPos, Boolean> cache) {
 		BlockState floor = level.getBlockState(feet.below());
 		if (floor.getCollisionShape(level, feet.below()).isEmpty() || !floor.getFluidState().isEmpty()) return false;
@@ -326,7 +311,9 @@ public class DebrisFinder implements ClientModInitializer {
 		for (int y = 0; y < 2; y++) {
 			BlockPos pos = feet.above(y);
 			if (level.getBlockState(pos).getDestroySpeed(level, pos) < 0) return false;
-			if (lavaNear(level, pos, cache)) return false;
+			BlockState state = level.getBlockState(pos);
+			if (state.getFluidState().is(FluidTags.LAVA)) return false;
+			if (state.getCollisionShape(level, pos).isEmpty() && lavaCanFlowTo(level, pos)) return false;
 			if (level.getBlockState(pos).is(Blocks.FIRE) || level.getBlockState(pos).is(Blocks.SOUL_FIRE)) return false;
 		}
 		// Two blocks up also covers the extra headroom used on stairs.
@@ -403,7 +390,7 @@ public class DebrisFinder implements ClientModInitializer {
 			Direction right = forward.getClockWise();
 
 			for (BlockPos block : blocksToMine(level, from, to)) {
-				draw(block, color);
+				Gizmos.cuboid(new AABB(block).inflate(0.003), GizmoStyle.stroke(color, 3.0f));
 				// Middle of the face the player is looking at.
 				Vec3 face = Vec3.atCenterOf(block).add(-0.502 * forward.getStepX(), 0, -0.502 * forward.getStepZ());
 				double[][] stripes = {{0, 0.5, 0.5, 0}, {0, 1, 1, 0}, {0.5, 1, 1, 0.5}};
@@ -411,7 +398,7 @@ public class DebrisFinder implements ClientModInitializer {
 					Gizmos.line(
 							face.add(right.getStepX() * (l[0] - 0.5), l[1] - 0.5, right.getStepZ() * (l[0] - 0.5)),
 							face.add(right.getStepX() * (l[2] - 0.5), l[3] - 0.5, right.getStepZ() * (l[2] - 0.5)),
-							color, 3.0f).setAlwaysOnTop();
+							color, 3.0f);
 				}
 			}
 		}
@@ -427,7 +414,7 @@ public class DebrisFinder implements ClientModInitializer {
 		Map<BlockPos, Boolean> cache = new HashMap<>();
 		Map<BlockPos, Boolean> flow = new HashMap<>();
 		// Never lead to debris that would open into lava.
-		if (!travelling && (lavaNear(level, target, cache) || lavaCanFlowTo(level, target))) return List.of();
+		if (!travelling && lavaCanFlowTo(level, target)) return List.of();
 		BlockPos closest = start;
 		open.add(new Node(start, 0, start.distManhattan(target)));
 		best.put(start, 0);

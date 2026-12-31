@@ -30,7 +30,7 @@ ol{padding-left:28px}footer{margin:36px 0;text-align:center;color:#d9b8b8}
 <div class="slot"><b style="--c:#ff4fd8"></b><span>The 3 nearest debris, with distance and direction</span></div>
 <div class="slot"><b style="--c:#50dcff"></b><span>A route to the nearest one that tries to avoid lava and drops</span></div>
 <div class="slot"><b style="--c:#e8741c"></b><span>Lava close to you, plus a warning before you mine near it</span></div></div>
-<h2>Which block to break</h2><svg viewBox="0 0 360 230" role="img" aria-label="Netherrack block with a blue border and diagonal stripes, meaning break this block" style="display:block;width:100%;background:#1c0c0c;border:4px solid #000" font-family="monospace" font-size="15">
+<h2>Which block to break</h2><p style="margin-bottom:8px">Only debris and lava outlines show through walls. The blocks to break do not.</p><svg viewBox="0 0 360 230" role="img" aria-label="Netherrack block with a blue border and diagonal stripes, meaning break this block" style="display:block;width:100%;background:#1c0c0c;border:4px solid #000" font-family="monospace" font-size="15">
 <image href="netherrack.png" x="30" y="35" width="160" height="160" style="image-rendering:pixelated"/>
 <path fill="none" stroke="#50dcff" stroke-width="5" d="M30 35h160v160H30zM30 115l80 80M30 35l160 160M110 35l80 80"/>
 <g fill="#fff"><text x="212" y="90">Break this block</text><text x="212" y="114" fill="#50dcff">Blue border and</text><text x="212" y="132" fill="#50dcff">stripes</text><text x="30" y="218">Netherrack</text></g></svg><p style="margin-top:10px">Break the striped blocks, nearest first. Blocks without stripes are not part of the route.</p>
@@ -40,7 +40,7 @@ ol{padding-left:28px}footer{margin:36px 0;text-align:center;color:#d9b8b8}
 <li>Nether only. Off in the Overworld and the End.</li><li>Press N to toggle. Hidden while you sneak.</li>
 <li>Labels the 3 nearest ancient debris or netherite blocks, searching up to 6 chunks.</li>
 <li>Route to the nearest debris, checked every half second.</li><li>Blue border and stripes on the next blocks to break, including stair headroom.</li>
-<li>Route keeps 2 blocks from lava and skips blocks that lava could flow through.</li><li>Route avoids big drops, magma, fire and falling blocks where it can.</li>
+<li>Route skips blocks that would let lava flow in. Lava sealed behind rock is ignored.</li><li>Route avoids big drops, magma, fire and falling blocks where it can.</li>
 <li>Prefers open tunnels over mining.</li><li>Red outlines on the closest lava.</li><li>Warning and sound when you look at a risky block.</li>
 <li>Guides you home or to any coordinates.</li></ol></div>
 <h2>Commands</h2><div class="chat"><p>/debris sethome: save where you stand as home</p><p>/debris home: guide you back home</p><p>/debris goto x y z: guide you to a place</p><p>/debris stop: go back to finding debris</p>
