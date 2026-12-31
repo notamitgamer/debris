@@ -39,6 +39,8 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -65,6 +67,9 @@ public class DebrisFinder implements ClientModInitializer {
 	private long bannerUntil;
 	private boolean noRoute;
 	private boolean lowHealth;
+	private String stop = "";
+	private List<BlockPos> plug = List.of();
+	private int spareBlocks;
 	private List<BlockPos> candidates = List.of(); // nearest 8, for routing
 	private BlockPos routeTarget;
 	private String blocked = "";
@@ -97,6 +102,13 @@ public class DebrisFinder implements ClientModInitializer {
 				}
 				graphics.centeredText(font, status, graphics.guiWidth() / 2, 30, 0xFF55FFFF);
 			}
+			if (enabled && !stop.isEmpty()) {
+				graphics.fill(0, 44, graphics.guiWidth(), 60, 0xC0AA0000);
+				graphics.centeredText(font, "STOP! " + stop, graphics.guiWidth() / 2, 48, 0xFFFFFFFF);
+			}
+			if (enabled && player != null && player.level().dimension() == Level.NETHER && spareBlocks < 16) {
+				graphics.centeredText(font, "Carry more blocks: " + spareBlocks + "/16", graphics.guiWidth() / 2, 64, 0xFFFFAA00);
+			}
 			if (System.currentTimeMillis() > bannerUntil) return;
 			int x = graphics.guiWidth() / 2;
 			int y = graphics.guiHeight() / 5;
@@ -116,7 +128,9 @@ public class DebrisFinder implements ClientModInitializer {
 
 			// Nether only, and hidden while sneaking.
 			if (!enabled || client.level == null || client.player == null
-					|| client.level.dimension() != Level.NETHER || client.player.isShiftKeyDown()) {
+					|| client.level.dimension() != Level.NETHER) {
+				stop = "";
+				plug = List.of();
 				found = List.of();
 				lava = List.of();
 				route = List.of();
@@ -175,6 +189,7 @@ public class DebrisFinder implements ClientModInitializer {
 			}
 			lowHealth = hurt;
 			warn(client);
+			if (ticks % 5 == 0) checkAround(client);
 			if (ticks % 5 == 0) {
 				scanHazards(client);
 			}
@@ -189,7 +204,12 @@ public class DebrisFinder implements ClientModInitializer {
 				Gizmos.billboardText((i + 1) + ": " + describe(client.player.blockPosition(), pos),
 						Vec3.atCenterOf(pos).add(0, 0.9, 0), TextGizmo.Style.whiteAndCentered()).setAlwaysOnTop();
 			}
-			if (client.level != null) drawMiningGuide(client.level);
+			boolean sneaking = client.player != null && client.player.isShiftKeyDown();
+			if (client.level != null && !sneaking) drawMiningGuide(client.level);
+			// Green: put a block here to shut out lava next to you.
+			for (BlockPos pos : plug) {
+				draw(pos, ARGB.color(255, 40, 255, 90));
+			}
 			// White box on the debris the stripes lead to.
 			if (goal == null && routeTarget != null && !route.isEmpty()) draw(routeTarget, ARGB.color(255, 255, 255, 255));
 			if (danger != null) {
@@ -254,6 +274,43 @@ public class DebrisFinder implements ClientModInitializer {
 						}))));
 	}
 
+	// Lava or a big drop right beside the player, and how many spare blocks are carried.
+	private void checkAround(Minecraft client) {
+		ClientLevel level = client.level;
+		BlockPos feet = client.player.blockPosition();
+		List<BlockPos> lavaSides = new ArrayList<>();
+		boolean drop = false;
+
+		for (Direction dir : Direction.Plane.HORIZONTAL) {
+			BlockPos side = feet.relative(dir);
+			for (BlockPos pos : List.of(side, side.above())) {
+				if (level.getBlockState(pos).getFluidState().is(FluidTags.LAVA)) lavaSides.add(pos);
+			}
+			if (level.getBlockState(side).getCollisionShape(level, side).isEmpty()
+					&& !level.getBlockState(side).getFluidState().is(FluidTags.LAVA) && openBelow(level, side)) {
+				drop = true;
+			}
+		}
+		if (level.getBlockState(feet.above(2)).getFluidState().is(FluidTags.LAVA)) lavaSides.add(feet.above(2));
+
+		String previous = stop;
+		plug = lavaSides;
+		stop = !lavaSides.isEmpty() ? "Lava next to you" : drop ? "Big drop next to you" : "";
+		if (!stop.isEmpty() && !stop.equals(previous)) {
+			client.player.playSound(SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 0.5f);
+		}
+
+		int count = 0;
+		for (int i = 0; i < client.player.getInventory().getContainerSize(); i++) {
+			ItemStack stack = client.player.getInventory().getItem(i);
+			if (stack.is(Items.NETHERRACK) || stack.is(Items.COBBLESTONE) || stack.is(Items.COBBLED_DEEPSLATE)
+					|| stack.is(Items.BLACKSTONE) || stack.is(Items.BASALT)) {
+				count += stack.getCount();
+			}
+		}
+		spareBlocks = count;
+	}
+
 	private void announce(String text, int color) {
 		banner = text;
 		bannerColor = color;
@@ -309,7 +366,8 @@ public class DebrisFinder implements ClientModInitializer {
 
 	private static boolean safeStep(ClientLevel level, BlockPos feet, Map<BlockPos, Boolean> cache) {
 		BlockState floor = level.getBlockState(feet.below());
-		if (floor.getCollisionShape(level, feet.below()).isEmpty() || !floor.getFluidState().isEmpty()) return false;
+		// A missing floor (air or lava) is allowed: the guide asks for a block there.
+		if (floor.getFluidState().is(FluidTags.WATER)) return false;
 		if (floor.is(Blocks.MAGMA_BLOCK)) return false;
 		for (int y = 0; y < 2; y++) {
 			BlockPos pos = feet.above(y);
@@ -384,6 +442,7 @@ public class DebrisFinder implements ClientModInitializer {
 	// Border plus top-left to bottom-right stripes on the next blocks to mine.
 	private void drawMiningGuide(ClientLevel level) {
 		int color = ARGB.color(255, 80, 220, 255);
+		int order = 1;
 		for (int i = 1; i < Math.min(11, route.size()); i++) {
 			if (isTarget(level.getBlockState(route.get(i)))) break;
 			BlockPos from = route.get(i - 1);
@@ -393,6 +452,10 @@ public class DebrisFinder implements ClientModInitializer {
 			Direction right = forward.getClockWise();
 
 			for (BlockPos block : blocksToMine(level, from, to)) {
+				if (order <= 6) {
+					Gizmos.billboardText(String.valueOf(order++), Vec3.atCenterOf(block).add(
+							-0.55 * forward.getStepX(), 0, -0.55 * forward.getStepZ()), TextGizmo.Style.whiteAndCentered());
+				}
 				Gizmos.cuboid(new AABB(block).inflate(0.003), GizmoStyle.stroke(color, 3.0f));
 				// Middle of the face the player is looking at.
 				Vec3 face = Vec3.atCenterOf(block).add(-0.502 * forward.getStepX(), 0, -0.502 * forward.getStepZ());
@@ -402,6 +465,16 @@ public class DebrisFinder implements ClientModInitializer {
 							face.add(right.getStepX() * (l[0] - 0.5), l[1] - 0.5, right.getStepZ() * (l[0] - 0.5)),
 							face.add(right.getStepX() * (l[2] - 0.5), l[3] - 0.5, right.getStepZ() * (l[2] - 0.5)),
 							color, 3.0f);
+				}
+			}
+
+			// Break first, then place this block, then step forward.
+			if (needsBlock(level, to)) {
+				BlockPos gap = to.below();
+				Gizmos.cuboid(new AABB(gap).inflate(0.003), GizmoStyle.stroke(ARGB.color(255, 40, 255, 90), 4.0f));
+				if (order <= 6) {
+					Gizmos.billboardText(order++ + ": place block", Vec3.atCenterOf(gap).add(0, 0.6, 0),
+							TextGizmo.Style.whiteAndCentered());
 				}
 			}
 		}
@@ -437,7 +510,9 @@ public class DebrisFinder implements ClientModInitializer {
 			for (Direction dir : Direction.Plane.HORIZONTAL) {
 				for (int dy = -1; dy <= 1; dy++) {
 					BlockPos next = pos.relative(dir).above(dy);
-					int cost = node.cost() + 1 + Math.abs(dy);
+					boolean gap = needsBlock(level, next);
+					if (gap && dy != 0) continue; // only bridge on level ground
+					int cost = node.cost() + (gap ? 6 : 0) + 1 + Math.abs(dy);
 					if (cost >= best.getOrDefault(next, Integer.MAX_VALUE)) continue;
 					if (!safeStep(level, next, cache)) continue;
 					if (removesFloor(level, pos, next, target, parent)) continue;
@@ -475,6 +550,10 @@ public class DebrisFinder implements ClientModInitializer {
 			if (state.getFluidState().is(FluidTags.WATER) || !state.getCollisionShape(level, pos).isEmpty()) return false;
 		}
 		return true;
+	}
+
+	private static boolean needsBlock(ClientLevel level, BlockPos feet) {
+		return level.getBlockState(feet.below()).getCollisionShape(level, feet.below()).isEmpty();
 	}
 
 	private static List<BlockPos> pathTo(BlockPos end, Map<BlockPos, BlockPos> parent) {
