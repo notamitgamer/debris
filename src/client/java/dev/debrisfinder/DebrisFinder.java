@@ -212,7 +212,7 @@ public class DebrisFinder implements ClientModInitializer {
 						Vec3.atCenterOf(pos).add(0, 0.9, 0), TextGizmo.Style.whiteAndCentered()).setAlwaysOnTop();
 			}
 			boolean sneaking = client.player != null && client.player.isShiftKeyDown();
-			if (client.level != null && !sneaking) drawMiningGuide(client.level);
+			if (client.level != null) drawMiningGuide(client.level, sneaking);
 			// Green: put a block here to shut out lava next to you.
 			for (BlockPos pos : plug) {
 				draw(pos, ARGB.color(255, 40, 255, 90));
@@ -471,7 +471,8 @@ public class DebrisFinder implements ClientModInitializer {
 	}
 
 	// Border plus top-left to bottom-right stripes on the next blocks to mine.
-	private void drawMiningGuide(ClientLevel level) {
+	// While sneaking only the "place block" markers are drawn, since that is when blocks get placed.
+	private void drawMiningGuide(ClientLevel level, boolean sneaking) {
 		int color = ARGB.color(255, 80, 220, 255);
 		int order = 1;
 		for (int i = 1; i < Math.min(11, route.size()); i++) {
@@ -482,7 +483,7 @@ public class DebrisFinder implements ClientModInitializer {
 					: to.getZ() > from.getZ() ? Direction.SOUTH : Direction.NORTH;
 			Direction right = forward.getClockWise();
 
-			for (BlockPos block : blocksToMine(level, from, to)) {
+			for (BlockPos block : sneaking ? List.<BlockPos>of() : blocksToMine(level, from, to)) {
 				if (order <= 6) {
 					Gizmos.billboardText(String.valueOf(order++), Vec3.atCenterOf(block).add(
 							-0.55 * forward.getStepX(), 0, -0.55 * forward.getStepZ()), TextGizmo.Style.whiteAndCentered());
