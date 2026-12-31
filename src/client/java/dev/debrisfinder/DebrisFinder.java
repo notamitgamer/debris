@@ -39,6 +39,8 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.state.BlockState;
@@ -70,6 +72,7 @@ public class DebrisFinder implements ClientModInitializer {
 	private String stop = "";
 	private List<BlockPos> plug = List.of();
 	private int spareBlocks;
+	private String mobText = "";
 	private List<BlockPos> candidates = List.of(); // nearest 8, for routing
 	private BlockPos routeTarget;
 	private String blocked = "";
@@ -108,6 +111,9 @@ public class DebrisFinder implements ClientModInitializer {
 			}
 			if (enabled && player != null && player.level().dimension() == Level.NETHER && spareBlocks < 16) {
 				graphics.centeredText(font, "Carry more blocks: " + spareBlocks + "/16", graphics.guiWidth() / 2, 64, 0xFFFFAA00);
+			}
+			if (enabled && player != null && player.level().dimension() == Level.NETHER && !mobText.isEmpty()) {
+				graphics.centeredText(font, mobText, graphics.guiWidth() / 2, 76, 0xFFFFAA00);
 			}
 			if (System.currentTimeMillis() > bannerUntil) return;
 			int x = graphics.guiWidth() / 2;
@@ -189,7 +195,8 @@ public class DebrisFinder implements ClientModInitializer {
 			}
 			lowHealth = hurt;
 			warn(client);
-			if (ticks % 5 == 0) checkAround(client);
+			checkAround(client);
+			if (ticks % 10 == 0) checkMobs(client);
 			if (ticks % 5 == 0) {
 				scanHazards(client);
 			}
@@ -311,6 +318,23 @@ public class DebrisFinder implements ClientModInitializer {
 		spareBlocks = count;
 	}
 
+	// Warns about hostile mobs. Piglins that may be neutral are left out.
+	private void checkMobs(Minecraft client) {
+		Mob nearest = null;
+		for (Mob mob : client.level.getEntitiesOfClass(Mob.class, client.player.getBoundingBox().inflate(24),
+				m -> m instanceof Enemy && !m.getClass().getSimpleName().equals("ZombifiedPiglin")
+						&& !m.getClass().getSimpleName().equals("EnderMan"))) {
+			if (nearest == null || mob.distanceTo(client.player) < nearest.distanceTo(client.player)) nearest = mob;
+		}
+		String text = nearest == null ? ""
+				: "Mob: " + nearest.getName().getString() + " " + Math.round(nearest.distanceTo(client.player)) + "m";
+		if (!text.isEmpty() && mobText.isEmpty()) {
+			announce("MOB NEARBY: " + nearest.getName().getString(), 0xFFFFAA00);
+			client.player.playSound(SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 1.0f);
+		}
+		mobText = text;
+	}
+
 	private void announce(String text, int color) {
 		banner = text;
 		bannerColor = color;
@@ -354,6 +378,13 @@ public class DebrisFinder implements ClientModInitializer {
 			}
 			if (openBelow(level, target) && (target.equals(client.player.blockPosition().below()) || isTarget(level.getBlockState(target)))) {
 				reason = "DO NOT stand on this, lava or a drop is below";
+			}
+			for (Direction dir : Direction.Plane.HORIZONTAL) {
+				if (reason != null || dir == hit.getDirection() || target.getY() < client.player.getBlockY()) continue;
+				BlockPos next = target.relative(dir);
+				if (level.getBlockState(next).getCollisionShape(level, next).isEmpty() && openBelow(level, next.above())) {
+					reason = "Cave or drop behind this block";
+				}
 			}
 			if (reason != null) danger = target.immutable();
 		}
