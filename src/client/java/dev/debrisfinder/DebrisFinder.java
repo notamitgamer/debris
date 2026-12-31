@@ -295,6 +295,9 @@ public class DebrisFinder implements ClientModInitializer {
 			if (lavaCanFlowTo(level, target)) {
 				reason = "LAVA can flow through";
 			}
+			if (openBelow(level, target) && (target.equals(client.player.blockPosition().below()) || isTarget(level.getBlockState(target)))) {
+				reason = "DO NOT stand on this, lava or a drop is below";
+			}
 			if (reason != null) danger = target.immutable();
 		}
 
@@ -424,7 +427,8 @@ public class DebrisFinder implements ClientModInitializer {
 			BlockPos pos = node.pos();
 
 			if (pos.distManhattan(target) < closest.distManhattan(target)) closest = pos;
-			if (pos.distManhattan(target) <= 1 || pos.above().distManhattan(target) <= 1) {
+			if (!pos.below().equals(target)
+					&& (pos.distManhattan(target) <= 1 || pos.above().distManhattan(target) <= 1)) {
 				List<BlockPos> path = pathTo(pos, parent);
 				if (!travelling) path.add(target);
 				return path;
@@ -436,6 +440,7 @@ public class DebrisFinder implements ClientModInitializer {
 					int cost = node.cost() + 1 + Math.abs(dy);
 					if (cost >= best.getOrDefault(next, Integer.MAX_VALUE)) continue;
 					if (!safeStep(level, next, cache)) continue;
+					if (removesFloor(level, pos, next, target, parent)) continue;
 					if (blocksToMine(level, pos, next).stream()
 							.anyMatch(b -> flow.computeIfAbsent(b, k -> lavaCanFlowTo(level, k)))) continue;
 					best.put(next, cost);
@@ -449,6 +454,27 @@ public class DebrisFinder implements ClientModInitializer {
 			return pathTo(closest, parent);
 		}
 		return List.of();
+	}
+
+	private static boolean removesFloor(ClientLevel level, BlockPos from, BlockPos next, BlockPos target,
+			Map<BlockPos, BlockPos> parent) {
+		if (next.below().equals(target)) return true;
+		List<BlockPos> mined = blocksToMine(level, from, next);
+		for (BlockPos p = from; p != null; p = parent.get(p)) {
+			if (mined.contains(p.below()) || next.below().equals(p) || next.below().equals(p.above())) return true;
+		}
+		return false;
+	}
+
+	// True if removing this block opens a fall of 4 or more, or any fall into lava.
+	private static boolean openBelow(ClientLevel level, BlockPos block) {
+		for (int depth = 1; depth <= 4; depth++) {
+			BlockPos pos = block.below(depth);
+			BlockState state = level.getBlockState(pos);
+			if (state.getFluidState().is(FluidTags.LAVA)) return true;
+			if (state.getFluidState().is(FluidTags.WATER) || !state.getCollisionShape(level, pos).isEmpty()) return false;
+		}
+		return true;
 	}
 
 	private static List<BlockPos> pathTo(BlockPos end, Map<BlockPos, BlockPos> parent) {
