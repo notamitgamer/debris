@@ -115,6 +115,34 @@ public class DebrisFinder implements ClientModInitializer {
 			if (enabled && player != null && player.level().dimension() == Level.NETHER && !mobText.isEmpty()) {
 				graphics.centeredText(font, mobText, graphics.guiWidth() / 2, 76, 0xFFFFAA00);
 			}
+			if (enabled && player != null && player.level().dimension() == Level.NETHER) {
+				List<String> lines = new ArrayList<>();
+				List<Integer> colors = new ArrayList<>();
+				String[] key = {"Pink: ancient debris", "White: debris you are heading to", "Blue stripes: break",
+						"Green: place a block", "Orange-red: lava", "Red: danger, don't mine"};
+				int[] keyColors = {0xFFFF3CDC, 0xFFFFFFFF, 0xFF50DCFF, 0xFF28FF5A, 0xFFFF6428, 0xFFFF3333};
+				for (int i = 0; i < key.length; i++) {
+					lines.add(key[i]);
+					colors.add(keyColors[i]);
+				}
+				for (String info : new String[] {
+						"Numbers: break or place order",
+						route.isEmpty() ? "Route: none" : "Route: ready",
+						"Spare blocks: " + spareBlocks,
+						"Health: " + Math.round(player.getHealth() / 2) + " hearts",
+						"N: on/off  Sneak: hide breaking"}) {
+					lines.add(info);
+					colors.add(0xFFDDDDDD);
+				}
+				int width = 0;
+				for (String line : lines) width = Math.max(width, font.width(line));
+				int left = graphics.guiWidth() - width - 8;
+				int top = graphics.guiHeight() / 2 - lines.size() * 5;
+				graphics.fill(left - 4, top - 4, graphics.guiWidth() - 2, top + lines.size() * 10 + 2, 0x90000000);
+				for (int i = 0; i < lines.size(); i++) {
+					graphics.text(font, lines.get(i), left, top + i * 10, colors.get(i));
+				}
+			}
 			if (System.currentTimeMillis() > bannerUntil) return;
 			int x = graphics.guiWidth() / 2;
 			int y = graphics.guiHeight() / 5;
